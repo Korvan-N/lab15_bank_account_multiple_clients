@@ -1,0 +1,167 @@
+/**********************************************
+*  Filename: TCP Server.c
+*  Description: Basic TCP comms
+*  Author: korvan nameni
+*  Date: 3/7/2024
+*  Note: gcc -o Server Server.c
+*        ./Client
+*        ./Server
+***********************************************/  
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <netinet/ip.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <signal.h>
+#include <unistd.h>
+#include <time.h>
+
+// define some constants 
+#define MAX 256
+#define SERVER_HOST "localhost"
+#define SERVER_IP "172.28.103.78" //"127.0.0.1" $hostname -I
+#define BUFLEN 256
+#define SERVER_PORT 1234
+
+char line[BUFLEN];
+struct sockaddr_in server_addr, client_addr;
+int mysock, csock, r, len, n;
+int stage;
+float amnt; //budget for an account
+int accountnum;
+char* arg1;
+char* arg2;
+char outbuf[BUFLEN];
+
+time_t timevar;
+struct tm* info;
+char timebuf[BUFLEN];
+int accounts[] = {123, 456};
+float balances[] = {1000.00, 1395.02};
+
+FILE* fp;
+
+
+int server_init();
+void transact(int action, float transaction, float* currentamount, char* outbuf);
+
+int main (void)
+{
+  char line[MAX];
+  server_init();
+
+  fp = fopen("logfile.csv","w"); //open logfile
+  if(fp == NULL){
+    perror("file pointer");
+    exit(1);
+  }
+
+  while (1) //Try to accept a client request
+  {
+    printf("server: accepting new connection ...\n");
+    len = sizeof(client_addr);
+    csock = accept(mysock, (struct sockaddr *)&client_addr, &len);
+    if (csock < 0)
+    {
+      printf("server accept error \n");
+    }
+    printf("server accepted a client connection from \n");
+    //printf("Client: IP= %s port=%d", inet_ntoa(client_addr.sin_addr.s_addr), ntohs(client_addr.sin_port));
+    printf("Client: IP= %s port=%d \n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
+    strcpy(outbuf,"available accounts: 123, 456\nenter account number: ");
+    stage = 0;
+    while(1)
+    {
+      write(csock, outbuf, strlen(outbuf));
+      n = read(csock, line, MAX); //get client input
+      line[n-1] = '\0';
+      if (n == 0){
+        printf("exiting...\n");
+        return 0;
+      }
+      if(stage == 0){ // stage 0: choose an account
+        
+        
+        for(int i = 0; i < sizeof(accounts)/sizeof(accounts[0]); i++){ //loop thru each available account
+          if(accounts[i] == atoi(line)){
+            accountnum = accounts[i]; //if the account number exists, save it to accountnum
+            amnt = balances[i]; //get balance
+            stage = 1; //move to next stage
+            sprintf(outbuf, "Your balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit): ", amnt); //initial message for stage 1
+            break;
+          }
+        }
+        if(stage == 0){ // account number not found
+          strcpy(outbuf,"this account does not exist. please use an existing account.\nenter account number: ");
+        }
+      }
+
+
+      if(stage == 1){ //stage 1: withdraw deposit stage
+        char optionbuf[BUFLEN];
+        double transaction;
+        arg1 = strtok(line, " "); //arg 1
+        arg2 = strtok(NULL, " "); //get pending transaction amount (arg 2)
+        if(arg2 != NULL){ //2 arguments
+          strcpy(optionbuf,arg1); //get deposit/withdraw option
+          if(strcmp(optionbuf, "withdraw") == 0 && (transaction = atof(arg2)) >= 0 && transaction <= amnt){ //verify withdraw input
+            transact(1, transaction, &amnt, outbuf); //complete withdraw
+          }
+          else if(strcmp(optionbuf, "deposit") == 0 && (transaction = atof(arg2)) >= 0){ //verify deposit input
+            transact(0, transaction, &amnt, outbuf); //complete deposit
+          }
+          else{ //bad inputs then reprompt
+            strcpy(outbuf, "Enter command(withdraw <amount>, deposit <amount>, balance, exit):"); 
+          }
+        }
+        else if(arg1 != NULL){ //1 argument
+          strcpy(optionbuf, arg1);
+          if(strcmp(optionbuf, "balance") == 0){
+            sprintf(outbuf, "Balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit):", amnt);
+          }
+        }
+        else{ //if no/bad input then re-prompt
+          strcpy(outbuf, "Enter command(withdraw <amount>, deposit <amount>, balance, exit):");
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+int server_init()
+{
+  printf("create stream socket\n");
+  mysock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (mysock < 0)
+  {
+    printf("socket call failed\n");
+  }
+  printf("fill server address with host IP and Port number\n");
+  server_addr.sin_family = AF_INET;
+  server_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  server_addr.sin_port = htons(SERVER_PORT);
+  printf("bind the socket");
+  r = bind(mysock, (struct sockaddr*)&server_addr, sizeof(server_addr));
+  if (r<0)
+  {
+    printf("bind failed\n");
+  }
+  printf("server is listening  ...\n");
+  listen(mysock, 5); // queue length of 5
+  printf("server init done\n");
+}
+
+void transact(int action, float transaction, float* currentamount, char* outbuf){ //inputs already checked by caller
+  char* op = action == 0 ? "Deposit" : "Withdraw"; //print deposit or withdraw based on input
+  *currentamount = action == 0 ? *currentamount + transaction : *currentamount - transaction; //if action == 0 deposit, so add else subtract
+  sprintf(outbuf, "%s of $%.02f successful. New balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit): ", op, transaction, amnt);
+  time(&timevar);
+  info = localtime(&timevar); //update time
+  strftime(timebuf, BUFLEN, "%a %b %d %H:%M:%S %Y", info); // day month year hour:minute:second year
+  printf("%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, amnt);
+  fprintf(fp, "%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, amnt);
+}
