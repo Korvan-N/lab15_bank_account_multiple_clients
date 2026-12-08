@@ -33,7 +33,7 @@ typedef struct Args{
 } Args;
 
 int server_init();
-void transact(int action, float transaction, float* currentamount, char* outbuf, int accountnum, float amnt);
+void transact(int action, float transaction, float* currentamount, char* outbuf, int accountnum);
 void* handle_thread(void *args);
 
 int main (void)
@@ -58,9 +58,10 @@ int main (void)
     }
     printf("server accepted a client connection from \n");
     printf("Client: IP= %s port=%d \n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
-    Args *args;
+    Args *args = malloc(sizeof(Args));
     args->csock = csock;
     pthread_create(&pthreads[i], NULL, handle_thread, args);
+    printf("created");
     i++;
   }
   while(i > 0){
@@ -92,7 +93,7 @@ int server_init()
   printf("server init done\n");
 }
 
-void transact(int action, float transaction, float* currentamount, char* outbuf, int accountnum, float amnt){ //inputs already checked by caller
+void transact(int action, float transaction, float* currentamount, char* outbuf, int accountnum){ //inputs already checked by caller
   time_t timevar;
   struct tm* info;
   char timebuf[BUFLEN];
@@ -100,16 +101,35 @@ void transact(int action, float transaction, float* currentamount, char* outbuf,
   FILE* fp;
 
   *currentamount = action == 0 ? *currentamount + transaction : *currentamount - transaction; //if action == 0 deposit, so add else subtract
-  sprintf(outbuf, "%s of $%.02f successful. New balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit): ", op, transaction, amnt);
+
+  sprintf(outbuf, "%s of $%.02f successful. New balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit): ", op, transaction, *currentamount);
 
   /*get time and print*/
   time(&timevar);
   info = localtime(&timevar); //update time
   strftime(timebuf, BUFLEN, "%a %b %d %H:%M:%S %Y", info); // day month year hour:minute:second year
-  printf("%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, amnt);
+  printf("%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, *currentamount);
   /*append to log*/
   fp = fopen("logfile.csv", "a");
-  fprintf(fp, "%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, amnt);
+  fprintf(fp, "%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, *currentamount);
+  fclose(fp);
+  /*update bank*/
+  fp = fopen("bank.csv", "r"); //parse all bank values
+  int tmpbanknums[2];
+  float tmpbalances[2];
+  char line[BUFLEN];
+  int j = 0;
+  while(fgets(line, sizeof(line), fp) != NULL){
+    tmpbanknums[j] = atoi(strtok(line, " ")); //get account number
+    tmpbalances[j] = atof(strtok(NULL, " ")); //get account balance
+    j++;
+  }
+  fclose(fp);
+  fp = fopen("bank.csv", "w"); //re-write bank
+  for(int i = 0; i < j; i++){
+    if(tmpbanknums[i] == accountnum) tmpbalances[i] = *currentamount; //replace current budget with new budget
+    fprintf(fp, "%d %.02f\n", tmpbanknums[i], tmpbalances[i]); //write to bank
+  }
   fclose(fp);
 }
 
@@ -121,7 +141,7 @@ void* handle_thread(void *args){
   int accounts[2];
   float balances[2];
   float amnt; //budget for an account
-  int accountnum;
+  int accountnum = 0;
   char* arg1;
   char* arg2;
   char outbuf[BUFLEN];
@@ -149,7 +169,12 @@ void* handle_thread(void *args){
     n = read(csock, line, MAX); //get client input
     line[n-1] = '\0';
     if (n == 0){
-      printf("exiting...\n");
+      if(accountnum){
+        printf("client accessing account %d is exited\n", accountnum);
+      }
+      else{
+        printf("client accessing no account exited.\n");
+      }
       return 0;
     }
     if(stage == 0){ // stage 0: choose an account
@@ -178,10 +203,10 @@ void* handle_thread(void *args){
       if(arg2 != NULL){ //2 arguments
         strcpy(optionbuf,arg1); //get deposit/withdraw option
         if(strcmp(optionbuf, "withdraw") == 0 && (transaction = atof(arg2)) >= 0 && transaction <= amnt){ //verify withdraw input
-          transact(1, transaction, &amnt, outbuf, accountnum, amnt); //complete withdraw
+          transact(1, transaction, &amnt, outbuf, accountnum); //complete withdraw
         }
         else if(strcmp(optionbuf, "deposit") == 0 && (transaction = atof(arg2)) >= 0){ //verify deposit input
-          transact(0, transaction, &amnt, outbuf, accountnum, amnt); //complete deposit
+          transact(0, transaction, &amnt, outbuf, accountnum); //complete deposit
         }
         else{ //bad inputs then reprompt
           strcpy(outbuf, "Enter command(withdraw <amount>, deposit <amount>, balance, exit):"); 
