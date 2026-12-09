@@ -27,7 +27,7 @@
 #define BUFLEN 256
 #define SERVER_PORT 1234
 #define NUMCLIENTS 2
-#define NUMACCOUNTS 2
+#define NUMACCOUNTS 3
 
 struct sockaddr_in server_addr, client_addr;
 int mysock, csock, r, len, n;
@@ -47,7 +47,7 @@ int main (void)
   pthread_mutex_init(&mutex, NULL); //initialize mutex
   char line[MAX];
   server_init();
-  pthread_t pthreads[NUMACCOUNTS];
+  pthread_t pthreads[NUMCLIENTS];
   int i = 0;
   while (i < NUMCLIENTS) //Try to accept a client request
   {
@@ -135,8 +135,8 @@ void* handle_thread(void *args){
   Args* arguments = args;
   int csock = arguments->csock;
   //init variables
-  int accounts[2];
-  float balances[2];
+  int accounts[NUMACCOUNTS];
+  float balances[NUMACCOUNTS];
   float* amnt; //budget for an account
   int accountnum = 0;
   char* arg1;
