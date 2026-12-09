@@ -1,12 +1,13 @@
 /**********************************************
 *  Filename: client.c
-*  Description: bank kiosk
+*  Description: bank kiosk - max 2 connections.
+*  Project name: Producer/consumer problem for bank account
 *  Author: korvan nameni
 *  Date: 12/8/2026
+*  Class: CPE 2600-111
 *  Note: gcc -o client client.c
 ***********************************************/  
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <netdb.h>

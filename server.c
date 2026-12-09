@@ -1,8 +1,10 @@
 /**********************************************
 *  Filename: server.c
-*  Description: bank server that utilizes tcp to communicate with clients
+*  Description: bank server that utilizes tcp to communicate with clients. Max 2 Connections.
+*  Project name: Producer/consumer problem for bank account
 *  Author: korvan nameni
 *  Date: 12/8/2026
+*  Class: CPE 2600-111
 *  Note: gcc -o server server.c
 ***********************************************/  
 #include <stdio.h>
