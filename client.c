@@ -1,11 +1,9 @@
 /**********************************************
-*  Filename: TCP Client.c
-*  Description: Basic TCP comms
+*  Filename: client.c
+*  Description: bank kiosk
 *  Author: korvan nameni
-*  Date: 3/7/2024
-*  Note: gcc -o Client Client.c
-*        ./Client
-*        ./Server
+*  Date: 12/8/2026
+*  Note: gcc -o client client.c
 ***********************************************/  
 #include <stdio.h>
 #include <stdlib.h>

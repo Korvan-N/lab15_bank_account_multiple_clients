@@ -1,8 +1,8 @@
 /**********************************************
-*  Filename: TCP Server.c
-*  Description: Basic TCP comms
+*  Filename: server.c
+*  Description: bank server that utilizes tcp to communicate with clients
 *  Author: korvan nameni
-*  Date: 3/7/2024
+*  Date: 12/8/2026
 *  Note: gcc -o server server.c
 ***********************************************/  
 #include <stdio.h>
@@ -24,6 +24,7 @@
 #define SERVER_IP "172.28.103.78" //"127.0.0.1" $hostname -I
 #define BUFLEN 256
 #define SERVER_PORT 1234
+#define NUMCLIENTS 2
 
 struct sockaddr_in server_addr, client_addr;
 int mysock, csock, r, len, n;
@@ -35,21 +36,17 @@ typedef struct Args{
 int server_init();
 void transact(int action, float transaction, float* currentamount, char* outbuf, int accountnum);
 void* handle_thread(void *args);
+void updatebank(int* accounts, float* balances);
 
 int main (void)
 {
   char line[MAX];
   server_init();
   pthread_t pthreads[3];
-  // FILE* fplog = fopen("logfile.csv","w"); //open logfile
-  // if(fplog == NULL){
-  //   perror("file pointer");
-  //   exit(1);
-  // }
   int i = 0;
-  while (i < 2) //Try to accept a client request
+  while (i < NUMCLIENTS) //Try to accept a client request
   {
-    printf("server: accepting new connection ...\n");
+    printf("server: accepting %d more new connection(s) ...\n", NUMCLIENTS-i);
     len = sizeof(client_addr);
     csock = accept(mysock, (struct sockaddr *)&client_addr, &len);
     if (csock < 0)
@@ -61,7 +58,6 @@ int main (void)
     Args *args = malloc(sizeof(Args));
     args->csock = csock;
     pthread_create(&pthreads[i], NULL, handle_thread, args);
-    printf("created");
     i++;
   }
   while(i > 0){
@@ -140,7 +136,7 @@ void* handle_thread(void *args){
   //init variables
   int accounts[2];
   float balances[2];
-  float amnt; //budget for an account
+  float* amnt; //budget for an account
   int accountnum = 0;
   char* arg1;
   char* arg2;
@@ -148,18 +144,7 @@ void* handle_thread(void *args){
   char line[BUFLEN];
 
   /*parse bank variables*/
-  FILE* bankfp = fopen("bank.csv", "r");
-  if(bankfp == NULL){
-    perror("open bank");
-    exit(0);
-  }
-  int i = 0;
-  while(fgets(line, sizeof(line), bankfp)!=NULL){
-    accounts[i] = atoi(strtok(line, " "));
-    balances[i] = atof(strtok(NULL, " "));
-    i++;
-  }
-  fclose(bankfp);
+  updatebank(accounts, balances);
 
   strcpy(outbuf,"available accounts: 123, 456\nenter account number: ");
   int stage = 0;
@@ -170,7 +155,7 @@ void* handle_thread(void *args){
     line[n-1] = '\0';
     if (n == 0){
       if(accountnum){
-        printf("client accessing account %d is exited\n", accountnum);
+        printf("client accessing account %d exited\n", accountnum);
       }
       else{
         printf("client accessing no account exited.\n");
@@ -183,9 +168,9 @@ void* handle_thread(void *args){
       for(int i = 0; i < sizeof(accounts)/sizeof(accounts[0]); i++){ //loop thru each available account
         if(accounts[i] == atoi(line)){
           accountnum = accounts[i]; //if the account number exists, save it to accountnum
-          amnt = balances[i]; //get balance
+          amnt = &balances[i]; //get balance
           stage = 1; //move to next stage
-          sprintf(outbuf, "Your balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit): ", amnt); //initial message for stage 1
+          sprintf(outbuf, "Your balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit): ", *amnt); //initial message for stage 1
           break;
         }
       }
@@ -202,11 +187,13 @@ void* handle_thread(void *args){
       arg2 = strtok(NULL, " "); //get pending transaction amount (arg 2)
       if(arg2 != NULL){ //2 arguments
         strcpy(optionbuf,arg1); //get deposit/withdraw option
-        if(strcmp(optionbuf, "withdraw") == 0 && (transaction = atof(arg2)) >= 0 && transaction <= amnt){ //verify withdraw input
-          transact(1, transaction, &amnt, outbuf, accountnum); //complete withdraw
+        if(strcmp(optionbuf, "withdraw") == 0 && (transaction = atof(arg2)) >= 0 && transaction <= *amnt){ //verify withdraw input
+          updatebank(accounts, balances);
+          transact(1, transaction, amnt, outbuf, accountnum); //complete withdraw
         }
         else if(strcmp(optionbuf, "deposit") == 0 && (transaction = atof(arg2)) >= 0){ //verify deposit input
-          transact(0, transaction, &amnt, outbuf, accountnum); //complete deposit
+          updatebank(accounts, balances);
+          transact(0, transaction, amnt, outbuf, accountnum); //complete deposit
         }
         else{ //bad inputs then reprompt
           strcpy(outbuf, "Enter command(withdraw <amount>, deposit <amount>, balance, exit):"); 
@@ -215,7 +202,8 @@ void* handle_thread(void *args){
       else if(arg1 != NULL){ //1 argument
         strcpy(optionbuf, arg1);
         if(strcmp(optionbuf, "balance") == 0){
-          sprintf(outbuf, "Balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit):", amnt);
+          updatebank(accounts, balances);
+          sprintf(outbuf, "Balance: $%.02f\nEnter command(withdraw <amount>, deposit <amount>, balance, exit):", *amnt);
         }
       }
       else{ //if no/bad input then re-prompt
@@ -223,4 +211,21 @@ void* handle_thread(void *args){
       }
     }
   }
+}
+
+void updatebank(int* accounts, float* balances){
+  /*parse bank variables*/
+  char line[BUFLEN];
+  FILE* bankfp = fopen("bank.csv", "r");
+  if(bankfp == NULL){
+    perror("open bank");
+    exit(0);
+  }
+  int i = 0;
+  while(fgets(line, sizeof(line), bankfp)!=NULL){
+    accounts[i] = atoi(strtok(line, " "));
+    balances[i] = atof(strtok(NULL, " "));
+    i++;
+  }
+  fclose(bankfp);
 }
