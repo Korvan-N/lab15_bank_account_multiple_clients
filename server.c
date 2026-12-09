@@ -27,10 +27,11 @@
 #define BUFLEN 256
 #define SERVER_PORT 1234
 #define NUMCLIENTS 2
+#define NUMACCOUNTS 2
 
 struct sockaddr_in server_addr, client_addr;
 int mysock, csock, r, len, n;
-
+pthread_mutex_t mutex;
 typedef struct Args{
   int csock;
 } Args;
@@ -38,13 +39,15 @@ typedef struct Args{
 int server_init();
 void transact(int action, float transaction, float* currentamount, char* outbuf, int accountnum);
 void* handle_thread(void *args);
-void updatebank(int* accounts, float* balances);
+int updatebank(int* accounts, float* balances);
 
 int main (void)
 {
+
+  pthread_mutex_init(&mutex, NULL); //initialize mutex
   char line[MAX];
   server_init();
-  pthread_t pthreads[3];
+  pthread_t pthreads[NUMACCOUNTS];
   int i = 0;
   while (i < NUMCLIENTS) //Try to accept a client request
   {
@@ -108,27 +111,23 @@ void transact(int action, float transaction, float* currentamount, char* outbuf,
   strftime(timebuf, BUFLEN, "%a %b %d %H:%M:%S %Y", info); // day month year hour:minute:second year
   printf("%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, *currentamount);
   /*append to log*/
+  pthread_mutex_lock(&mutex);
   fp = fopen("logfile.csv", "a");
   fprintf(fp, "%s\n - Account: %d - %s of $%.02f successful. New balance: $%.02f\n", timebuf, accountnum, op, transaction, *currentamount);
   fclose(fp);
+  pthread_mutex_unlock(&mutex);
   /*update bank*/
-  fp = fopen("bank.csv", "r"); //parse all bank values
-  int tmpbanknums[2];
-  float tmpbalances[2];
-  char line[BUFLEN];
-  int j = 0;
-  while(fgets(line, sizeof(line), fp) != NULL){
-    tmpbanknums[j] = atoi(strtok(line, " ")); //get account number
-    tmpbalances[j] = atof(strtok(NULL, " ")); //get account balance
-    j++;
-  }
-  fclose(fp);
+  int tmpbanknums[NUMACCOUNTS];
+  float tmpbalances[NUMACCOUNTS];
+  updatebank(tmpbanknums, tmpbalances);
+  pthread_mutex_lock(&mutex);
   fp = fopen("bank.csv", "w"); //re-write bank
-  for(int i = 0; i < j; i++){
+  for(int i = 0; i < NUMACCOUNTS; i++){
     if(tmpbanknums[i] == accountnum) tmpbalances[i] = *currentamount; //replace current budget with new budget
     fprintf(fp, "%d %.02f\n", tmpbanknums[i], tmpbalances[i]); //write to bank
   }
   fclose(fp);
+  pthread_mutex_unlock(&mutex);
 }
 
 
@@ -215,9 +214,15 @@ void* handle_thread(void *args){
   }
 }
 
-void updatebank(int* accounts, float* balances){
+/**
+ * update bank
+ * inputs: account array, balance array
+ * return number of accounts
+ */
+int updatebank(int* accounts, float* balances){
   /*parse bank variables*/
   char line[BUFLEN];
+  pthread_mutex_lock(&mutex);
   FILE* bankfp = fopen("bank.csv", "r");
   if(bankfp == NULL){
     perror("open bank");
@@ -230,4 +235,6 @@ void updatebank(int* accounts, float* balances){
     i++;
   }
   fclose(bankfp);
+  pthread_mutex_unlock(&mutex);
+  return i;
 }
